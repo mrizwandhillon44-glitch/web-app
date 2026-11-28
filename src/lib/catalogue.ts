@@ -1,19 +1,19 @@
 /** Catalogue queries for the storefront (A1, A12, A15). */
+import { cache } from 'react';
 import { photoFor, photosFor } from './photos';
 import { db } from './db';
 import { Currency, pkrToGbp, r2 } from './money';
 import { getRules } from './rules';
 import { getRate } from './fx';
 import { cookies } from 'next/headers';
-import { getSession } from './auth';
+import { getSessionOnce } from './auth';
 
 export interface PriceCtx { currency: Currency; rate: number | null; margin: number; fxMessage?: string }
 
 /** Which currency to display: logged-in customers follow their region; guests follow the header toggle (cookie). */
-export async function getPriceCtx(forceCurrency?: Currency): Promise<PriceCtx> {
-  const rules = await getRules();
-  const user = await getSession();
-  const jar = await cookies();
+/** Price context (currency, rate, margin): looked up once per page render and shared by layout, page and metadata. */
+export const getPriceCtx = cache(async function getPriceCtx(forceCurrency?: Currency): Promise<PriceCtx> {
+  const [rules, user, jar] = await Promise.all([getRules(), getSessionOnce(), cookies()]);
   let currency: Currency = forceCurrency ?? (user && user.role === 'customer' ? (user.region === 'UK' ? 'GBP' : 'PKR') : (jar.get('ms_cur')?.value === 'GBP' ? 'GBP' : 'PKR'));
   let rate: number | null = null;
   let fxMessage: string | undefined;
@@ -23,7 +23,7 @@ export async function getPriceCtx(forceCurrency?: Currency): Promise<PriceCtx> {
     else { currency = 'PKR'; fxMessage = r.message; }
   }
   return { currency, rate, margin: rules.fxMarginMultiplier, fxMessage };
-}
+});
 export const conv = (pkr: number, c: PriceCtx) => (c.currency === 'GBP' && c.rate ? pkrToGbp(pkr, c.rate, c.margin) : r2(pkr));
 
 export interface ProductCardDTO {
@@ -74,7 +74,8 @@ export async function listProducts(f: ListFilters, ctx: PriceCtx): Promise<Produ
              coalesce(p.sale_price_pkr, p.price_pkr) as eff,
              c.slug cat_slug, c.name cat_name, s.slug sub_slug, s.name sub_name,
              coalesce((select sum(greatest(v.stock_on_hand - v.stock_reserved, 0)) from variants v where v.product_id = p.id and v.status = 'active'), 0)::int as avail,
-             coalesce((select sum(oi.qty) from order_items oi join orders o on o.id = oi.order_id where oi.product_id = p.id and o.status <> 'cancelled'), 0)::int as sold
+             coalesce((select sum(oi.qty) from order_items oi join orders o on o.id = oi.order_id where oi.product_id = p.id and o.status <> 'cancelled'), 0)::int as sold,
+             coalesce((select json_agg(json_build_object('colour', v.colour, 'hex', v.colour_hex, 'size', v.size) order by v.id) from variants v where v.product_id = p.id and v.status = 'active'), '[]'::json) as vs
       from products p join categories c on c.id = p.category_id join subcategories s on s.id = p.subcategory_id
       where ${where.join(' and ')}
     ) t ${outer}
@@ -82,14 +83,13 @@ export async function listProducts(f: ListFilters, ctx: PriceCtx): Promise<Produ
     ${f.limit ? `limit ${Math.floor(f.limit)}` : ''}`;
   const rows = (await d.query<any>(sql, params)).rows;
   if (!rows.length) return [];
-  const vs = (await d.query<any>(
-    `select product_id, colour, colour_hex, size from variants where product_id = any($1::int[]) and status = 'active' order by id`,
-    [rows.map((r) => r.id)])).rows;
+  // Colours and sizes come back with the product rows (one query per list instead of two).
   const byP = new Map<number, { colours: Map<string, string>; sizes: Set<string> }>();
-  for (const v of vs) {
-    const e = byP.get(v.product_id) ?? { colours: new Map(), sizes: new Set() };
-    e.colours.set(v.colour, v.colour_hex); if (v.size) e.sizes.add(v.size);
-    byP.set(v.product_id, e);
+  for (const r of rows) {
+    const e = { colours: new Map<string, string>(), sizes: new Set<string>() };
+    const vs: { colour: string; hex: string; size: string | null }[] = typeof r.vs === 'string' ? JSON.parse(r.vs) : r.vs;
+    for (const v of vs) { e.colours.set(v.colour, v.hex); if (v.size) e.sizes.add(v.size); }
+    byP.set(r.id, e);
   }
   return rows.map((r): ProductCardDTO => {
     const e = byP.get(r.id);
@@ -110,7 +110,8 @@ export interface ProductDetailDTO extends Omit<ProductCardDTO, 'colours' | 'size
   description: string; material: string | null; isReturnable: boolean; variants: VariantDTO[]; available: number; images: string[];
 }
 
-export async function getProduct(slug: string, ctx: PriceCtx): Promise<ProductDetailDTO | null> {
+/** Looked up once per page render (the page and its metadata both need it). */
+export const getProduct = cache(async function getProduct(slug: string, ctx: PriceCtx): Promise<ProductDetailDTO | null> {
   const d = await db();
   const p = (await d.query<any>(
     `select p.*, c.slug cat_slug, c.name cat_name, s.slug sub_slug, s.name sub_name
@@ -131,7 +132,7 @@ export async function getProduct(slug: string, ctx: PriceCtx): Promise<ProductDe
     isNew: Date.now() - new Date(p.created_at).getTime() < 14 * 864e5, imageUrl: photoFor(p.code, p.sub_slug, p.image_url), images: photosFor(p.code, p.sub_slug, p.image_url), createdAt: new Date(p.created_at).toISOString(),
     variants, available: variants.reduce((a, v) => a + v.available, 0),
   };
-}
+});
 
 /** Live availability for polling (A12). */
 export async function availabilityFor(variantIds: number[]) {
@@ -156,11 +157,17 @@ export async function getFacets(category: string | undefined, ctx: PriceCtx) {
   const args = category ? [category] : [];
   const base = `from variants v join products p on p.id = v.product_id join categories c on c.id = p.category_id
                 where v.status = 'active' and p.status = 'active' ${cond}`;
-  const sizes = (await d.query<any>(`select distinct v.size ${base} and v.size is not null`, args)).rows.map((r) => r.size as string);
-  const colours = (await d.query<any>(`select distinct v.colour, v.colour_hex ${base}`, args)).rows.map((r) => ({ name: r.colour as string, hex: r.colour_hex as string }));
-  const pr = (await d.query<any>(
-    `select min(coalesce(p.sale_price_pkr,p.price_pkr)) lo, max(coalesce(p.sale_price_pkr,p.price_pkr)) hi
-     from products p join categories c on c.id = p.category_id where p.status='active' ${cond}`, args)).rows[0];
+  // The three lookups are independent: run them together.
+  const [sizeRows, colourRows, prRows] = await Promise.all([
+    d.query<any>(`select distinct v.size ${base} and v.size is not null`, args),
+    d.query<any>(`select distinct v.colour, v.colour_hex ${base}`, args),
+    d.query<any>(
+      `select min(coalesce(p.sale_price_pkr,p.price_pkr)) lo, max(coalesce(p.sale_price_pkr,p.price_pkr)) hi
+       from products p join categories c on c.id = p.category_id where p.status='active' ${cond}`, args),
+  ]);
+  const sizes = sizeRows.rows.map((r) => r.size as string);
+  const colours = colourRows.rows.map((r) => ({ name: r.colour as string, hex: r.colour_hex as string }));
+  const pr = prRows.rows[0];
   return {
     sizes: sortSizes(sizes), colours: colours.sort((a, b) => a.name.localeCompare(b.name)),
     minPrice: Math.floor(conv(pr?.lo ?? 0, ctx)), maxPrice: Math.ceil(conv(pr?.hi ?? 0, ctx)),
@@ -169,8 +176,11 @@ export async function getFacets(category: string | undefined, ctx: PriceCtx) {
 
 export async function getCategories() {
   const d = await db();
-  const cats = (await d.query<any>(`select * from categories where is_active order by sort_order, id`)).rows;
-  const subs = (await d.query<any>(`select * from subcategories order by sort_order, id`)).rows;
+  const [catRes, subRes] = await Promise.all([
+    d.query<any>(`select * from categories where is_active order by sort_order, id`),
+    d.query<any>(`select * from subcategories order by sort_order, id`),
+  ]);
+  const cats = catRes.rows, subs = subRes.rows;
   return cats.map((c) => ({ id: c.id, slug: c.slug as string, name: c.name as string, description: c.description as string,
     subs: subs.filter((s) => s.category_id === c.id).map((s) => ({ slug: s.slug as string, name: s.name as string })) }));
 }

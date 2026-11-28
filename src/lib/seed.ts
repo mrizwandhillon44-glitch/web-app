@@ -16,11 +16,24 @@ function rng(seed: number) {
 }
 const hash = (s: string) => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 
+/** Indexes that keep catalogue, stock and order queries fast as the data grows (all idempotent). */
+const PERF_INDEXES = `
+  create index if not exists order_items_product_idx on order_items (product_id);
+  create index if not exists variants_product_status_idx on variants (product_id, status);
+  create index if not exists cart_items_user_idx on cart_items (user_id, updated_at);
+  create index if not exists wishlist_user_idx on wishlist (user_id);
+  create index if not exists products_status_idx on products (status, created_at desc);
+`;
+
 export async function ensureSchemaAndSeed(d: Db) {
   const exists = (await d.query<{ t: string | null }>(`select to_regclass('public.users')::text as t`)).rows[0]?.t;
   if (!exists) await d.exec(schemaSql());
-  const seeded = (await d.query(`select 1 from settings where key = 'seeded'`)).rowCount;
-  if (seeded) return;
+  const flags = new Set((await d.query<{ key: string }>(`select key from settings where key in ('seeded', 'perf_indexes_v1')`)).rows.map((r) => r.key));
+  if (!flags.has('perf_indexes_v1')) { // databases created before 1.8.0 get the extra indexes once (new ones get them from schema.sql)
+    await d.exec(PERF_INDEXES);
+    await d.query(`insert into settings(key, value) values ('perf_indexes_v1', 'true'::jsonb) on conflict (key) do nothing`);
+  }
+  if (flags.has('seeded')) return;
   await d.tx(async (q) => {
     if (d.mode === 'postgres') await q.query('select pg_advisory_xact_lock(4242)');
     if ((await q.query(`select 1 from settings where key = 'seeded'`)).rowCount) return;

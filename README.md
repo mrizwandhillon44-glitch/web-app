@@ -142,3 +142,7 @@ Every product shows, in order: the **Photo URL** set in Admin > Products, a file
 ## 7. AI-use disclosure
 
 Your assignment brief requires you to declare any AI assistance in the AI Usage Disclosure table and to be able to explain the work as your own. Complete that table honestly before submitting.
+
+
+## Performance
+The app is tuned for serverless hosting: pages reuse one session/price lookup per request, rules and the exchange rate are cached briefly, independent queries run in parallel, and `vercel.json` places the functions in the Mumbai region next to the Supabase database. See `docs/CHANGELOG.md` (1.8.0) and `docs/VERCEL_DEPLOYMENT.md` (Speed).

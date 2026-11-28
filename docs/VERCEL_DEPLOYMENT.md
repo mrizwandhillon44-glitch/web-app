@@ -10,7 +10,7 @@ Total time: about 45 minutes the first time.
 4. Generate a session secret: `openssl rand -base64 48` (or any 48+ random characters). Keep it for Phase 3.
 
 ## Phase 1 - Database on Supabase (10 min)
-1. Create a free project at supabase.com (region near your users, e.g. Mumbai / Singapore / London). Save the database password.
+1. Create a free project at supabase.com (pick the region nearest your customers; the project is set up for **Mumbai / ap-south-1**). Save the database password.
 2. Click the **Connect** button at the top of the Supabase dashboard (older UI: *Project Settings > Database > Connection string*), choose **Transaction pooler**, and copy the **Transaction pooler** URI (port 6543) and put your password in it. This is your `DATABASE_URL`. The pooler is the right choice for Vercel because every request is a short-lived serverless function.
    If your password has special characters (`@ ! & * # / ? %`), URL-encode them in the string (`@` = `%40`, `!` = `%21`, `&` = `%26`, `*` = `%2A`) or choose a letters-and-numbers-only password.
 3. Create the tables and demo data (easiest, from your computer): put `DATABASE_URL=<the string>` in a new line of `.env.local`, then run `npm run db:setup`. It prints `Database ready (postgres)` and the row counts (36 products ...). The app would also do this by itself on the first request, but doing it now lets you see any connection error immediately. Alternative: paste `db/schema.sql` in the Supabase SQL editor.
@@ -77,3 +77,11 @@ Vercel sends `Authorization: Bearer <CRON_SECRET>` automatically when `CRON_SECR
 | Links in verify / reset pages point to localhost | `APP_URL` not updated; set it and redeploy |
 | "SESSION_SECRET" error on start | Set a 32+ character `SESSION_SECRET` in Vercel |
 | Photos missing | Check the browser's network access to images.pexels.com; or set Photo URLs in Admin |
+
+
+## Speed: keep the app and the database in the same region
+Every page makes several database queries, so the distance between Vercel and Supabase is the biggest factor in speed.
+- `vercel.json` sets `"regions": ["bom1"]` (Mumbai) because the Supabase project is in `ap-south-1` (Mumbai). Check it matches: the pooler host in your `DATABASE_URL` looks like `aws-0-ap-south-1.pooler.supabase.com`.
+- If your Supabase region is different, change `bom1` to the nearest Vercel region: Singapore `sin1`, London `lhr1`, Frankfurt `fra1`, US East `iad1`, US West `sfo1`. Hobby plans allow one region.
+- After changing `vercel.json`, redeploy. You can confirm under *Project > Settings > Functions > Function Region*.
+- First request after a quiet period is slower (a cold start); later requests are fast.

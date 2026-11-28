@@ -14,6 +14,9 @@ const nextConfig = {
   // Don't let `next dev` write an AGENTS.md into the project folder.
   agentRules: false,
   poweredByHeader: false,
+  compress: true,
+  productionBrowserSourceMaps: false,
+  experimental: { optimizePackageImports: ['lucide-react'] },
   // PGlite (embedded Postgres used when DATABASE_URL is not set) and pg must not be bundled.
   serverExternalPackages: ['@electric-sql/pglite', 'pg'],
   async headers() {

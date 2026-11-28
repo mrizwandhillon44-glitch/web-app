@@ -248,6 +248,11 @@ create table if not exists order_items (
   picked           boolean not null default false
 );
 create index if not exists order_items_order_idx on order_items (order_id);
+create index if not exists order_items_product_idx on order_items (product_id);
+create index if not exists variants_product_status_idx on variants (product_id, status);
+create index if not exists cart_items_user_idx on cart_items (user_id, updated_at);
+create index if not exists wishlist_user_idx on wishlist (user_id);
+create index if not exists products_status_idx on products (status, created_at desc);
 
 create table if not exists order_status_history (
   id             bigserial primary key,

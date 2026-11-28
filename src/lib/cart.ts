@@ -109,8 +109,11 @@ export async function buildCart(items: CartInputItem[], opts: {
 export async function getServerCart(userId: number): Promise<CartInputItem[]> {
   const d = await db();
   const rules = await getRules();
-  await d.query(`delete from cart_items where user_id = $1 and updated_at < now() - ($2 || ' days')::interval`, [userId, String(rules.cartDays)]);
-  const r = await d.query<any>(`select variant_id, qty, price_seen_pkr from cart_items where user_id = $1 order by updated_at`, [userId]);
+  // One statement: expired rows (A3: logged-in carts are kept 30 days) are deleted and the live rows returned in a single round trip.
+  const r = await d.query<any>(
+    `with expired as (delete from cart_items where user_id = $1 and updated_at < now() - ($2 || ' days')::interval)
+     select variant_id, qty, price_seen_pkr from cart_items where user_id = $1 and updated_at >= now() - ($2 || ' days')::interval order by updated_at`,
+    [userId, String(rules.cartDays)]);
   return r.rows.map((x) => ({ variantId: x.variant_id, qty: x.qty, priceSeenPkr: x.price_seen_pkr }));
 }
 

@@ -11,10 +11,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
-  const ctx = await getPriceCtx();
-  const p = await getProduct((await params).slug, ctx);
+  const [ctx, { slug }, rules] = await Promise.all([getPriceCtx(), params, getRules()]);
+  const p = await getProduct(slug, ctx);
   if (!p) notFound();
-  const rules = await getRules();
   return (
     <>
       <Crumbs items={[{ href: "/", label: "Home" }, { href: "/shop", label: "Shop" }, { href: `/shop?category=${p.categorySlug}`, label: p.categoryName }, { href: `/shop?category=${p.categorySlug}&sub=${p.subSlug}`, label: p.subName }, { label: p.name }]} />

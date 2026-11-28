@@ -80,3 +80,24 @@ describe('sandbox payments', () => {
     await expect(chargeToken('tok_test_garbage', 1, 'PKR')).rejects.toMatchObject({ status: 402, code: 'CARD_TOKEN' });
   });
 });
+
+describe('speed-up changes (1.8.0) keep behaviour', () => {
+  it('applies the performance indexes once and records it', async () => {
+    const { db } = await import('../src/lib/db');
+    const d = await db();
+    const idx = (await d.query<{ indexname: string }>(`select indexname from pg_indexes where indexname in ('order_items_product_idx','variants_product_status_idx','cart_items_user_idx','wishlist_user_idx','products_status_idx')`)).rows;
+    expect(idx.length).toBe(5);
+    expect((await d.query(`select 1 from settings where key = 'perf_indexes_v1'`)).rowCount).toBe(1);
+  });
+  it('listProducts still returns colours and sizes (now in the same query)', async () => {
+    const { listProducts } = await import('../src/lib/catalogue');
+    const list = await listProducts({ category: 'shoes', limit: 6 }, { currency: 'PKR', rate: null, margin: 1.02 });
+    expect(list.length).toBeGreaterThan(0);
+    expect(list.every((p) => p.colours.length > 0 && p.colours.every((c) => c.name && c.hex))).toBe(true);
+    expect(list.some((p) => p.sizes.length > 0)).toBe(true);
+  });
+  it('vercel.json pins the functions next to the Supabase region', () => {
+    const v = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8'));
+    expect(v.regions).toEqual(['bom1']);
+  });
+});

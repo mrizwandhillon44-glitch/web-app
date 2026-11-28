@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0 - Speed (no behaviour changes)
+- Function region: `vercel.json` now pins the serverless functions to **bom1 (Mumbai)**, next to the Supabase project (`ap-south-1`). Before, functions ran in the US default region, so every database query crossed the world (about 200 ms each).
+- Fewer database round trips per page: home 8 -> 3 queries (guest), product page 8 -> 2, shop page 9 -> 6 (and run in parallel); signed-in pages 14 -> 6.
+  Rules and the exchange rate are cached for a few seconds per server instance (cleared when an administrator saves them); the session, price context and product are looked up once per page render; the colours/sizes of listed products come back with the product query; independent queries run together; the cart expiry delete and read are one statement.
+- New indexes (applied once on first start, also in `db/schema.sql`): `order_items(product_id)` (used by the best-seller count on every listing), `variants(product_id, status)`, `cart_items(user_id, updated_at)`, `wishlist(user_id)`, `products(status, created_at)`.
+- Removed the silent photo-sync client component and the start-up photo job on Vercel; product photo files are cached for 1 hour.
+- Connection pool: idle connections are released after 20 s and TCP keep-alive is on. Optional env vars: `DB_POOL_MAX`, `RULES_CACHE_MS`, `FX_CACHE_MS` (0 = off).
+- Measured with a simulated 100 ms database latency: home 0.45 s -> 0.14 s, shop 0.62 s -> 0.23 s, product 0.42 s -> 0.22 s. Rendered pages are identical; 63 unit tests and 69 end-to-end checks pass.
+
 ## 1.7.1
 * `npm run db:setup` / `db:reset` now read `DATABASE_URL` from `.env.local`, so a Supabase database can be prepared with one command. Vercel plan updated.
 

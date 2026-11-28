@@ -23,8 +23,22 @@ async function fetchLive(): Promise<number> {
   } finally { clearTimeout(t); }
 }
 
+/** Latest stored rate row: cached (production) for 30 s per instance; cleared whenever a rate is stored. */
+type RateRow = { pkr_per_gbp: number; source: string; fetched_at: Date } | undefined;
+const RATE_TTL = Number(process.env.FX_CACHE_MS ?? (process.env.NODE_ENV === 'production' ? 30000 : 0));
+let rateMemo: { at: number; v: RateRow } | null = null;
+async function latestRate(): Promise<RateRow> {
+  if (RATE_TTL && rateMemo && Date.now() - rateMemo.at < RATE_TTL) return rateMemo.v;
+  const d = await db();
+  const v = (await d.query<{ pkr_per_gbp: number; source: string; fetched_at: Date }>(
+    `select pkr_per_gbp, source, fetched_at from exchange_rates order by fetched_at desc, id desc limit 1`)).rows[0];
+  if (RATE_TTL) rateMemo = { at: Date.now(), v };
+  return v;
+}
+
 export async function storeRate(rate: number, source: string, q?: Queryable) {
   const d = q ?? (await db());
+  rateMemo = null;
   await d.query(`insert into exchange_rates(pkr_per_gbp, source) values ($1, $2)`, [rate, source]);
 }
 
@@ -34,10 +48,7 @@ let lastFailAt = 0;
 export function _resetFxCooldown() { lastFailAt = 0; }
 
 export async function getRate(forceRefresh = false): Promise<Rate> {
-  const d = await db();
-  const rules = await getRules();
-  const latest = (await d.query<{ pkr_per_gbp: number; source: string; fetched_at: Date }>(
-    `select pkr_per_gbp, source, fetched_at from exchange_rates order by fetched_at desc, id desc limit 1`)).rows[0];
+  const [rules, latest] = await Promise.all([getRules(), latestRate()]);
   const ageH = latest ? (Date.now() - new Date(latest.fetched_at).getTime()) / 3.6e6 : Infinity;
 
   if (latest && !forceRefresh && ageH < rules.fxRefreshHours) {

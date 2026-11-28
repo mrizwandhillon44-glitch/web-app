@@ -30,9 +30,11 @@ async function createPg(url: string): Promise<Db> {
   const local = /localhost|127\.0\.0\.1/.test(url);
   const pool = new Pool({
     connectionString: url,
-    max: 5,
+    max: Number(process.env.DB_POOL_MAX) || 5,
     ssl: local ? undefined : { rejectUnauthorized: false },
     connectionTimeoutMillis: 8000,
+    idleTimeoutMillis: 20_000, // let idle serverless connections go before the pooler drops them
+    keepAlive: true,
   });
   const wrap = (c: { query: (s: string, p?: unknown[]) => Promise<any> }): Queryable => ({
     async query(sql, params) {

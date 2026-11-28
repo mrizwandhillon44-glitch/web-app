@@ -15,8 +15,7 @@ const list = (v: string | string[] | undefined) => (one(v) ?? "").split(",").map
 
 export default async function Shop({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const ctx = await getPriceCtx();
-  const categories = await getCategories();
+  const [ctx, categories] = await Promise.all([getPriceCtx(), getCategories()]);
   const sort = (["new", "best", "price_asc", "price_desc"].includes(one(sp.sort) ?? "") ? one(sp.sort) : "new") as ShopQuery["sort"];
   const query: ShopQuery = {
     category: categories.some((c) => c.slug === one(sp.category)) ? one(sp.category) : undefined, sub: one(sp.sub), q: one(sp.q)?.slice(0, 60),

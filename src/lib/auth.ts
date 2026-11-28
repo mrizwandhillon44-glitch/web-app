@@ -2,6 +2,7 @@
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
+import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db } from './db';
@@ -58,6 +59,9 @@ export async function getSession(): Promise<SessionUser | null> {
   } catch { return null; }
 }
 
+/** Same as getSession, but looked up once per page render (layout, page and price context share it). Use in Server Components only. */
+export const getSessionOnce = cache(getSession);
+
 export async function requireUser(): Promise<SessionUser> {
   const u = await getSession();
   if (!u) throw new HttpError(401, 'Please sign in to continue');
@@ -74,7 +78,7 @@ export async function requireRole(...roles: Role[]): Promise<SessionUser> {
 
 /** Page guards (redirect instead of throwing). */
 export async function pageUser(next = '/account'): Promise<SessionUser> {
-  const u = await getSession();
+  const u = await getSessionOnce();
   if (!u) redirect(`/login?next=${encodeURIComponent(next)}`);
   return u;
 }

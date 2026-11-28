@@ -73,19 +73,30 @@ function merge<T>(base: T, patch: any): T {
   return out;
 }
 
+/**
+ * Rules change rarely but are read on every page, so they are cached:
+ * in production, for a few seconds per server instance (RULES_CACHE_MS, default 15000; 0 = off). Saving rules clears the cache.
+ */
+const RULES_TTL = Number(process.env.RULES_CACHE_MS ?? (process.env.NODE_ENV === 'production' ? 15000 : 0));
+let rulesMemo: { at: number; v: Rules } | null = null;
 export async function getRules(): Promise<Rules> {
+  if (RULES_TTL && rulesMemo && Date.now() - rulesMemo.at < RULES_TTL) return rulesMemo.v;
   const d = await db();
   const r = await d.query<{ value: unknown }>(`select value from settings where key = 'rules'`);
-  return r.rows[0] ? merge(DEFAULT_RULES, r.rows[0].value) : DEFAULT_RULES;
+  const v = r.rows[0] ? merge(DEFAULT_RULES, r.rows[0].value) : DEFAULT_RULES;
+  if (RULES_TTL) rulesMemo = { at: Date.now(), v };
+  return v;
 }
 
 export async function saveRules(rules: Rules, userId: number | null) {
   const d = await db();
+  rulesMemo = null;
   await d.query(
     `insert into settings(key, value, updated_at, updated_by) values ('rules', $1::jsonb, now(), $2)
      on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`,
     [JSON.stringify(rules), userId],
   );
+  rulesMemo = null;
 }
 
 /** Loyalty tier for a 12-month spend (PKR) - A6 */

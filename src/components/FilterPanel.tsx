@@ -50,11 +50,11 @@ export default function FilterPanel(props: Props) {
   const active = props.query.sizes.length + props.query.colours.length + (props.query.min || props.query.max ? 1 : 0) + (props.query.stock ? 1 : 0) + (props.query.sale ? 1 : 0) + (props.query.sub ? 1 : 0);
   useEffect(() => { document.body.style.overflow = open ? "hidden" : ""; return () => { document.body.style.overflow = ""; }; }, [open]);
   useEffect(() => { setOpen(false); }, [path]);
+  useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [open]);
   const clear = () => go({ sizes: [], colours: [], sort: props.query.sort, category: props.query.category, q: props.query.q });
   return (
     <>
-      <aside className="filters filters-inline hide-md" aria-label="Filters"><Body {...props} idp="d" go={go} />{active > 0 && <button className="btn btn-soft btn-sm btn-block mt-2" onClick={clear}>Clear filters ({active})</button>}</aside>
-      <div className="filter-fab show-md-only"><button className="btn btn-dark" onClick={() => setOpen(true)}><SlidersHorizontal size={16} /> Filters{active > 0 ? ` (${active})` : ""}</button></div>
+      <div className="filter-fab"><button className="btn btn-dark" onClick={() => setOpen(true)}><SlidersHorizontal size={16} /> Filters{active > 0 ? ` (${active})` : ""}</button></div>
       <div className={`drawer-backdrop${open ? " show" : ""}`} onClick={() => setOpen(false)} aria-hidden="true" />
       <aside className={`drawer left${open ? " open" : ""}`} aria-label="Filters" aria-hidden={!open}>
         <div className="drawer-head"><h2 className="h3">Filters</h2><button className="icon-btn" aria-label="Close filters" onClick={() => setOpen(false)}><X size={22} /></button></div>
