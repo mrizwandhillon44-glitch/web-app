@@ -1,0 +1,1 @@
+export default function Loading() { return <div className="container section" aria-busy="true"><div className="skel" style={{ height: 24, width: 220 }} /><div className="products-grid mt-3">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="skel" style={{ aspectRatio: "1/1.3" }} />)}</div></div>; }
