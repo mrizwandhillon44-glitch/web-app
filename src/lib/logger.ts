@@ -7,6 +7,7 @@
  *  3. The next time the database is reachable, buffered file entries are replayed into error_logs.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { getRawDb } from './db';
 
@@ -20,7 +21,7 @@ export interface LogContext {
   context?: Record<string, unknown>;
 }
 
-const logDir = () => process.env.LOG_DIR || path.join(process.cwd(), 'logs');
+const logDir = () => process.env.LOG_DIR || (process.env.VERCEL ? path.join(os.tmpdir(), 'logs') : path.join(process.cwd(), 'logs')); // Vercel: only /tmp is writable
 const logFile = () => path.join(logDir(), 'diagnostics.log');
 
 export function newRequestId(): string {
